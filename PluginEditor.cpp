@@ -684,7 +684,7 @@ PopupMenu SmallToneEditor::buildContextMenu (int learnIdx)
     PopupMenu factory;
     const auto& fp = SmallToneProcessor::factoryPresets();
     for (int i = 0; i < (int) fp.size(); ++i)
-        factory.addItem (100 + i, String (i + 1) + ". " + fp[(size_t) i].name, true, proc.presetName == fp[(size_t) i].name);
+        NineHandsMenu::addItem (factory, 100 + i, String (i + 1) + ". " + fp[(size_t) i].name, NineHandsMenu::icoDot, true, proc.presetName == fp[(size_t) i].name);
     menu.addSubMenu ("Factory presets", factory);
     PopupMenu load, save;
     for (int s = 1; s <= 9; ++s)
@@ -699,24 +699,22 @@ PopupMenu SmallToneEditor::buildContextMenu (int learnIdx)
 
     auto flag = [this] (const char* id) { return proc.apvts.getRawParameterValue (id)->load() > 0.5f; };
     PopupMenu settings;
-    settings.addItem (501, "Rate synced to host tempo (" + String (proc.hostBpm.load(), 1) + " BPM)", true, flag ("sync"));
+    settings.addSectionHeader ("Sync");
+    settings.addItem (501, "Rate sync to host", true, flag ("sync"));
+    settings.addItem (504, "Rate ring pulses with the LFO", true, flag ("ringlfo"));
+    settings.addSectionHeader ("Voicing");
     settings.addItem (502, "Stereo spread (right channel LFO inverted)", true, flag ("stereo"));
     settings.addItem (503, "BBD hiss (analog noise floor)", true, flag ("noise"));
-    settings.addItem (504, "Rate ring pulses with the LFO", true, flag ("ringlfo"));
     menu.addSubMenu ("Settings", settings);
     menu.addSeparator();
 
     PopupMenu midi;
     midi.addSectionHeader ("MIDI Learn");
-    for (int i = 0; i < SmallToneProcessor::numLearn; ++i)
-        midi.addItem (1000 + i, "Learn: " + String (SmallToneProcessor::learnDef (i).name) + "  (" + ccText (i) + ")", true, lt == i);
+    for (int i : { 1, 2, 3, 0 })
+        NineHandsMenu::addItem (midi, 1000 + i, "Learn: " + String (SmallToneProcessor::learnDef (i).name) + " (" + ccText (i) + ")", (i == 0) ? NineHandsMenu::icoSwitch : NineHandsMenu::icoMidi, true, lt == i);
     midi.addSeparator();
     midi.addItem (1200, "Cancel MIDI learn", lt >= 0);
     midi.addItem (1201, "Clear all MIDI assignments");
-    midi.addSeparator();
-    NineHandsWindow::addMidiFootswitchMode (midi, ! flag ("ccmomentary"));
-    midi.addSeparator();
-    NineHandsWindow::addProgramChangeInfo (midi);
     menu.addSubMenu ("MIDI", midi);
     menu.addSeparator();
 
