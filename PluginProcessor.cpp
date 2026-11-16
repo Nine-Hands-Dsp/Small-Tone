@@ -49,7 +49,7 @@ const SmallToneProcessor::LearnDef& SmallToneProcessor::learnDef (int i)
 {
     static const LearnDef defs[numLearn] =
     {
-        { "ccFoot",  "Footswitch",   -1, 80 },   // à accrochage ou momentané (option du menu MIDI)
+        { "ccFoot",  "Bypass",   -1, 80 },   // à accrochage ou momentané (option du menu MIDI)
         { "ccRate",  "Rate",         -1, 81 },
         { "ccDepth", "Depth switch", -1, 82 },   // >= 64 : DEPTH
         { "ccSync",  "Sync",         -1, 83 },   // >= 64 : synchro tempo (LED STATUS)
@@ -117,7 +117,7 @@ void SmallToneProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
     // Anti-gel v2 (NINE HANDS | DSP) : rien n'est envoyé à l'hôte d'ici (ni setValueNotifyingHost ni
     // triggerAsyncUpdate) ; les valeurs vont dans la file pending*, vidée par le timer du processeur.
     const int chan = (int) pMidiChan->load (std::memory_order_relaxed);
-    const bool momentary = pMomentary->load (std::memory_order_relaxed) > 0.5f;
+    const bool momentary = false;                   // footswitch MIDI : 127 = on / 0 = off (menu final)
     for (const auto m : midi)
     {
         const auto msg = m.getMessage();
@@ -145,10 +145,6 @@ void SmallToneProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
             if (cc == ccMap[1].load()) pendingRate.store (v / 127.0f);
             if (cc == ccMap[2].load()) pendingDepth.store (v >= 64 ? 1 : 0);
             if (cc == ccMap[3].load()) pendingSync.store (v >= 64 ? 1 : 0);
-        }
-        else if (msg.isProgramChange())
-        {
-            pendingProgram.store (msg.getProgramChangeNumber());
         }
     }
     midi.clear();
