@@ -311,6 +311,7 @@ void SmallToneProcessor::setStateInformation (const void* data, int size)
                 const int hs[3] = { stui::heightDefault, stui::height75, stui::height100 };
                 for (int i = 0; i < 3; ++i) if (uh > 0 && std::abs (uh - hs[i]) <= 2) idx = i;
                 uiSizeIdx = jlimit (-1, 2, xml->getIntAttribute ("uiSize", idx));
+                uiSizeIdx = -1;   // NINEHANDS_SIZE_SESSION : la fenetre rouvre a la taille par defaut du plugin (taille de l'instance gardee pendant la session seulement)
             }
             presetName = xml->getStringAttribute ("presetName");
             currentProgram = xml->getIntAttribute ("program", 0);

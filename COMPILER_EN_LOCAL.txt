@@ -1,0 +1,29 @@
+SMALL TONE v2.2.0 (NINE HANDS | DSP) - compilation locale
+=========================================================
+
+Ce dossier contient tout le projet : code JUCE, images du plugin, polices, logo, CMakeLists.txt.
+JUCE 8.0.15 est telecharge automatiquement au premier passage (il faut Git et Internet),
+ou bien indiquez un JUCE deja present : variable JUCE_DIR (ou cmake -DJUCE_DIR=...).
+
+WINDOWS
+  Prerequis : Visual Studio 2022 ou "Build Tools for Visual Studio 2022" (charge de travail
+              "Developpement Desktop en C++"), CMake 3.22+, Git.
+  1. Double-cliquez sur COMPILER_WINDOWS.bat
+     -> le VST3 est copie dans le sous-dossier VST3\ de ce dossier.
+  2. Ou en ligne de commande, avec un dossier de destination :
+        COMPILER_WINDOWS.bat "C:\Program Files\Common Files\VST3"
+     (ce dossier systeme demande de lancer l'invite de commandes en administrateur)
+  A la main :
+        cmake -B build -G "Visual Studio 17 2022" -A x64
+        cmake --build build --config Release --parallel
+     Resultat : build\SmallTone_artefacts\Release\VST3\Small Tone.vst3
+
+MACOS
+  Prerequis : Xcode, CMake (brew install cmake), Git.
+        ./COMPILER_MACOS.command            (installe dans ~/Library/Audio/Plug-Ins/VST3)
+
+NINEHANDS COMPILATEUR
+  Le dossier se compile comme un projet CMake JUCE standard : cible "SmallTone",
+  sortie build\SmallTone_artefacts\Release\VST3\Small Tone.vst3.
+
+Test du moteur audio seul (optionnel) : compilez dsp_test.cpp (C++17) et lancez-le.
