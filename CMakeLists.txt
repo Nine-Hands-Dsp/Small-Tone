@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "")
 
-project(SmallTone VERSION 2.2.1 LANGUAGES C CXX)
+project(SmallTone VERSION 2.2.2 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -45,7 +45,7 @@ juce_add_binary_data(SmallToneAssets SOURCES
 set_target_properties(SmallToneAssets PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
 
 juce_add_plugin(SmallTone
-  COMPANY_NAME               "NINE HANDS | DSP"
+  COMPANY_NAME               "Nine Hands DSP"
   PLUGIN_MANUFACTURER_CODE   Wiga
   PLUGIN_CODE                SmTn
   FORMATS                    ${SMALLTONE_FORMATS}
