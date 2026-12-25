@@ -14,5 +14,5 @@ target_sources(SmallToneRender PRIVATE main.cpp ${W}/PluginProcessor.cpp ${W}/Pl
 target_include_directories(SmallToneRender PRIVATE ${W})
 target_compile_definitions(SmallToneRender PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ALSA=0 JUCE_JACK=0
   JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XCURSOR=0 JUCE_USE_XSHM=0 JucePlugin_Name="Small Tone" JucePlugin_Build_VST3=0
-  JucePlugin_VersionString="2.4.0" JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+  JucePlugin_VersionString="2.5.0" JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_link_libraries(SmallToneRender PRIVATE SmallToneAssets juce::juce_audio_utils juce::juce_recommended_config_flags)

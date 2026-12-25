@@ -2,6 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "SmallToneEngine.h"
 #include "NineHandsPresets.h"
+#include "NineHandsSize.h"
 
 namespace stui
 {
@@ -68,7 +69,7 @@ public:
     std::atomic<int> learnTarget { -1 };      // commande en attente d'un CC (-1 = pas de learn)
     std::atomic<int> lastLearned { -1 };      // pour l'affichage
     void resetMidiMap();                      // efface toutes les assignations
-    std::atomic<int> uiSizeIdx { -1 };       // taille choisie au menu de cette instance (0..2), -1 = taille par defaut choisie
+    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, enregistrée avec le projet
 
     // ----- infos pour l'interface
     std::atomic<float> lfoVisual { 0.5f }, delayVisual { 4.0f };

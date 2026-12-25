@@ -96,7 +96,7 @@ int main (int argc, char** argv)
             FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os);
             std::printf ("%s\n", f.getFullPathName().toRawUTF8());
         };
-        render ("st_menu", "Small Tone", "Analog Chorus  v2.4.0", NineHandsMenu::icoPedal,
+        render ("st_menu", "Small Tone", "Analog Chorus  v2.5.0", NineHandsMenu::icoPedal,
                 { { "Factory Presets", false, true }, { "Load User Preset", false, true }, { "Save User Preset", false, true }, { "", true },
                   { "Settings", false, true }, { "", true }, { "MIDI", false, true }, { "", true },
                   { "Plugin Size", false, true }, { "Glow Intensity", false, true } }, 4);

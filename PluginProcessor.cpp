@@ -274,6 +274,7 @@ void SmallToneProcessor::getStateInformation (MemoryBlock& dest)
     xml->setAttribute ("currentPreset", currentPreset.load());
     presets.store (*xml);
     xml->setAttribute ("program", currentProgram);
+    ownSize.save (*xml);
     copyXmlToBinary (*xml, dest);
 }
 
@@ -281,6 +282,7 @@ void SmallToneProcessor::setStateInformation (const void* data, int size)
 {
     if (auto xml = getXmlFromBinary (data, size))
     {
+        ownSize.load (*xml);
         if (xml->hasTagName (apvts.state.getType()))
         {
             bool untouchedFactory = true;     // ancien projet avec la table d'usine CC 80-83 jamais modifiée : on la vide
