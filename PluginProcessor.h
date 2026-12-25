@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "SmallToneEngine.h"
+#include "NineHandsPresets.h"
 
 namespace stui
 {
@@ -48,14 +49,13 @@ public:
 
     // ----- presets
     static const std::vector<FactoryPreset>& factoryPresets();
-    juce::String presetName;                 // nom affiché dans la barre de presets (vide = réglage modifié)
+    std::atomic<int> currentPreset { 0 };    // 0.. usine, puis userIndex / editedIndex de NineHandsPresets.h
     std::atomic<int> presetCounter { 0 };    // incrémenté à chaque chargement de preset (la ligne d'état ne s'affiche pas)
-    void applyPreset (float rate, bool deep, const juce::String& name);
-    // presets utilisateur 1 … 9 (communs à toutes les instances)
-    static juce::File userPresetFile();
-    juce::String userPresetName (int slot) const;          // "" si vide
-    bool loadUserPreset (int slot);
-    void saveUserPreset (int slot, const juce::String& name);
+    NineHandsPresets::Library presets { JucePlugin_Name, [this] (juce::XmlElement& x) { writePreset (x); }, [this] (const juce::XmlElement& x) { readPreset (x); },
+                                        [this] { currentPreset = NineHandsPresets::userIndex; ++presetCounter; }, [] (NineHandsPresets::Library& l) { l.importSlots (l.appData().getChildFile ("Small Tone").getChildFile ("user_presets.xml")); } };
+    void applyPreset (float rate, bool deep);
+    void writePreset (juce::XmlElement&) const;        // presets du dossier choisi (NineHandsPresets.h)
+    void readPreset (const juce::XmlElement&);
 
     // ----- MIDI
     // v1.2 MIDI Learn : toutes les commandes de la façade (0 footswitch, 1 rate, 2 depth, 3 sync / LED STATUS)
@@ -68,8 +68,7 @@ public:
     std::atomic<int> learnTarget { -1 };      // commande en attente d'un CC (-1 = pas de learn)
     std::atomic<int> lastLearned { -1 };      // pour l'affichage
     void resetMidiMap();                      // efface toutes les assignations
-    std::atomic<int> uiSizeIdx { -1 };       // taille choisie au menu pour ce projet (0..2), -1 = taille par defaut choisie
-    std::atomic<int> uiHeight { 0 };          // 0 = aucune taille enregistrée pour cette instance (taille par défaut choisie)
+    std::atomic<int> uiSizeIdx { -1 };       // taille choisie au menu de cette instance (0..2), -1 = taille par defaut choisie
 
     // ----- infos pour l'interface
     std::atomic<float> lfoVisual { 0.5f }, delayVisual { 4.0f };

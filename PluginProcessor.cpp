@@ -1,5 +1,4 @@
 #include "PluginProcessor.h"
-#include "NineHandsFolder.h"
 #include "PluginEditor.h"
 
 using namespace juce;
@@ -76,7 +75,6 @@ SmallToneProcessor::SmallToneProcessor()
     pMidiChan = apvts.getRawParameterValue ("midichan");
     pMomentary = apvts.getRawParameterValue ("ccmomentary");
     pVintage = apvts.getRawParameterValue ("vintage");
-    presetName = factoryPresets()[0].name;
     resetMidiMap();
     startTimerHz (60);
 }
@@ -239,70 +237,31 @@ void SmallToneProcessor::setCurrentProgram (int i)
     if (! isPositiveAndBelow (i, (int) factoryPresets().size())) return;
     currentProgram = i;
     const auto& p = factoryPresets()[(size_t) i];
-    applyPreset (p.rate, p.deep, p.name);
+    applyPreset (p.rate, p.deep);
+    currentPreset = i;
+    presets.noteFactory (i);
+    presetCounter.fetch_add (1);
 }
 
-void SmallToneProcessor::applyPreset (float rate, bool deep, const String& name)
+void SmallToneProcessor::applyPreset (float rate, bool deep)
 {
     setParam ("rate", rate);
     setParam ("depth", deep ? 1.0f : 0.0f);
     setParam ("on", 1.0f);
-    presetName = name;
-    presetCounter.fetch_add (1);
 }
 
 //==============================================================================
-File SmallToneProcessor::userPresetFile()
+void SmallToneProcessor::readPreset (const juce::XmlElement& x)
 {
-    return File::getSpecialLocation (File::userApplicationDataDirectory)
-             .getChildFile (nhd::folderName()).getChildFile ("Small Tone").getChildFile ("user_presets.xml");
+    if (x.hasAttribute ("vintage")) setParam ("vintage", x.getBoolAttribute ("vintage") ? 1.0f : 0.0f);
+    applyPreset ((float) x.getDoubleAttribute ("rate", 0.33), x.getBoolAttribute ("deep", true));
 }
 
-static std::unique_ptr<XmlElement> readUserPresets()
+void SmallToneProcessor::writePreset (juce::XmlElement& x) const
 {
-    auto f = SmallToneProcessor::userPresetFile();
-    if (f.existsAsFile())
-        if (auto x = parseXML (f)) if (x->hasTagName ("SmallToneUserPresets")) return x;
-    return std::make_unique<XmlElement> ("SmallToneUserPresets");
-}
-
-String SmallToneProcessor::userPresetName (int slot) const
-{
-    auto x = readUserPresets();
-    for (auto* e : x->getChildIterator())
-        if (e->getIntAttribute ("slot") == slot) return e->getStringAttribute ("name", "User " + String (slot));
-    return {};
-}
-
-bool SmallToneProcessor::loadUserPreset (int slot)
-{
-    auto x = readUserPresets();
-    for (auto* e : x->getChildIterator())
-        if (e->getIntAttribute ("slot") == slot)
-        {
-            setParam ("vintage", e->getBoolAttribute ("vintage", pVintage->load() > 0.5f) ? 1.0f : 0.0f);
-            applyPreset ((float) e->getDoubleAttribute ("rate", 0.33), e->getBoolAttribute ("deep", true),
-                         e->getStringAttribute ("name", "User " + String (slot)));
-            return true;
-        }
-    return false;
-}
-
-void SmallToneProcessor::saveUserPreset (int slot, const String& name)
-{
-    auto x = readUserPresets();
-    for (int i = x->getNumChildElements(); --i >= 0;)
-        if (x->getChildElement (i)->getIntAttribute ("slot") == slot) x->removeChildElement (x->getChildElement (i), true);
-    auto* e = x->createNewChildElement ("Preset");
-    e->setAttribute ("slot", slot);
-    e->setAttribute ("name", name);
-    e->setAttribute ("rate", (double) getRate());
-    e->setAttribute ("deep", isDeep());
-    e->setAttribute ("vintage", pVintage->load() > 0.5f);
-    auto f = userPresetFile();
-    f.getParentDirectory().createDirectory();
-    x->writeTo (f);
-    presetName = name;
+    x.setAttribute ("rate", (double) getRate());
+    x.setAttribute ("deep", isDeep());
+    x.setAttribute ("vintage", pVintage->load() > 0.5f);
 }
 
 //==============================================================================
@@ -312,8 +271,8 @@ void SmallToneProcessor::getStateInformation (MemoryBlock& dest)
     std::unique_ptr<XmlElement> xml (state.createXml());
     for (int i = 0; i < numLearn; ++i)
         xml->setAttribute (learnDef (i).key, ccMap[i].load());     // -1 = non assigné
-    xml->setAttribute ("uiSize", uiSizeIdx.load());
-    xml->setAttribute ("presetName", presetName);
+    xml->setAttribute ("currentPreset", currentPreset.load());
+    presets.store (*xml);
     xml->setAttribute ("program", currentProgram);
     copyXmlToBinary (*xml, dest);
 }
@@ -331,19 +290,10 @@ void SmallToneProcessor::setStateInformation (const void* data, int size)
                 if (ccMap[i].load() != learnDef (i).legacyCC) untouchedFactory = false;
             }
             if (untouchedFactory) resetMidiMap();
-            {
-                const int uh = xml->getIntAttribute ("uiHeight", 0);    // absent = taille par défaut choisie dans le menu
-                uiHeight = uh > 0 ? jlimit (stui::heightDefault, stui::heightMax, uh) : 0;
-                // taille du menu (v2.1.0) ; ancien projet : sa hauteur enregistree si c'est une des trois tailles du menu
-                int idx = -1;
-                const int hs[3] = { stui::heightDefault, stui::height75, stui::height100 };
-                for (int i = 0; i < 3; ++i) if (uh > 0 && std::abs (uh - hs[i]) <= 2) idx = i;
-                uiSizeIdx = jlimit (-1, 2, xml->getIntAttribute ("uiSize", idx));
-                uiSizeIdx = -1;   // NINEHANDS_SIZE_SESSION : la fenetre rouvre a la taille par defaut du plugin (taille de l'instance gardee pendant la session seulement)
-            }
-            presetName = xml->getStringAttribute ("presetName");
+            currentPreset = presets.restoreNamed (*xml, xml->getStringAttribute ("presetName"), (int) factoryPresets().size(), [] (int i) { return factoryPresets()[(size_t) i].name; });
             currentProgram = xml->getIntAttribute ("program", 0);
             apvts.replaceState (ValueTree::fromXml (*xml));
+            presetCounter.fetch_add (1);
         }
     }
 }

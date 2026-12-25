@@ -1,7 +1,5 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
-#include "WigaWindowSize.h"
-#include "NineHandsGlow.h"
 
 using namespace juce;
 
@@ -58,7 +56,7 @@ SmallToneEditor::SmallToneEditor (SmallToneProcessor& p)
     ringLevel = ledLevel = footLevel = on ? 1.0f : 0.0f;
     syncLevel = proc.apvts.getRawParameterValue ("sync")->load() > 0.5f ? 1.0f : 0.0f;
     shownDeep = proc.isDeep();
-    lastRate = proc.getRate(); lastDeep = proc.isDeep(); lastOn = on; lastSync = syncLevel > 0.5f;
+    lastRate = proc.getRate(); lastDeep = proc.isDeep(); lastOn = on; lastSync = syncLevel > 0.5f; lastVintage = proc.apvts.getRawParameterValue ("vintage")->load() > 0.5f;
     lastPresetCounter = proc.presetCounter.load();
     presetText = presetLine();
     startTimerHz (30);
@@ -149,7 +147,7 @@ void SmallToneEditor::settleForCapture()
     if (syncLevel > 0.5f) ledLevel = on ? 1.0f : 0.55f;
     shownDeep = proc.isDeep(); toggleMidUntil = 0.0;
     presetText = presetLine();
-    statusAlpha = Time::getMillisecondCounterHiRes() < statusUntil ? 1.0f : 0.0f;
+    statusAlpha = Time::getMillisecondCounterHiRes() < statusUntil && statusText.isNotEmpty() ? 1.0f : 0.0f;
     repaint();
 }
 
@@ -221,7 +219,7 @@ String SmallToneEditor::syncText() const
 
 String SmallToneEditor::presetLine() const
 {
-    return proc.presetName.isNotEmpty() ? proc.presetName : String ("Edited");
+    return proc.presets.line (proc.currentPreset.load(), (int) SmallToneProcessor::factoryPresets().size(), [] (int i) { return SmallToneProcessor::factoryPresets()[(size_t) i].name; });
 }
 
 void SmallToneEditor::flash (const String& t, double seconds)
@@ -244,7 +242,7 @@ void SmallToneEditor::setRate (float r)
 {
     if (auto* p = proc.apvts.getParameter ("rate"))
         p->setValueNotifyingHost (jlimit (0.0f, 1.0f, r));
-    proc.presetName = {};
+    proc.currentPreset = NineHandsPresets::editedIndex;
 }
 
 //==============================================================================
@@ -253,6 +251,7 @@ void SmallToneEditor::timerCallback()
     const double now = Time::getMillisecondCounterHiRes();
     if (getPeer() != lastPeer || now - lastRendererCheckMs > 1000.0) { lastRendererCheckMs = now; useSoftwareRenderer(); }
     hostLock.track (*this);
+    sizeKeeper.tick (*this, getHeight(), [this] { return sizeHeight (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiSizeIdx.load(), numSizes)); }, [this] (int h) { setWindowHeight (h); });
     if (resizeSettle > 0 && --resizeSettle == 0) rebuildCaches();
     else if (resizeSettle == 0 && now - lastScaleCheckMs > 250.0)
     {
@@ -269,25 +268,28 @@ void SmallToneEditor::timerCallback()
     // ---- reglages qui changent (souris, automation, MIDI) -> ligne d'etat ; chargement de preset -> barre seulement
     const float rate = proc.getRate();
     const bool deep = proc.isDeep(), on = proc.isOn(), sync = proc.apvts.getRawParameterValue ("sync")->load() > 0.5f;
+    const bool vintage = proc.apvts.getRawParameterValue ("vintage")->load() > 0.5f;
     const int pc = proc.presetCounter.load();
     const bool presetLoaded = pc != lastPresetCounter;
     lastPresetCounter = pc;
-    if (! presetLoaded)
+    if (presetLoaded) statusUntil = 0.0;                          // preset charge : son nom tout de suite
+    else
     {
+        // reglage du preset : son nom reste affiche, suivi de « * »
+        if (std::abs (rate - lastRate) > 1.0e-4f || deep != lastDeep || vintage != lastVintage) proc.currentPreset = NineHandsPresets::editedIndex;
         if (std::abs (rate - lastRate) > 1.0e-4f) flash ("Rate  " + rateText());
         if (deep != lastDeep) flash (deep ? "Depth  (Deep)" : "DIN.  (Shallow)");
         if (on != lastOn)     flash (on ? "Effect On" : "Bypass", 1.6);
         if (sync != lastSync) flash (sync ? "Tempo Sync  " + syncText() : "Tempo Sync Off  " + rateText());
     }
-    lastRate = rate; lastDeep = deep; lastOn = on; lastSync = sync;
+    lastRate = rate; lastDeep = deep; lastOn = on; lastSync = sync; lastVintage = vintage;
 
     if (const int lt = proc.learnTarget.load(); lt >= 0)
         flash ("MIDI LEARN  " + String (SmallToneProcessor::learnDef (lt).name), 0.25);
     if (const int learned = proc.lastLearned.exchange (-1); learned >= 0)
         flash (String (SmallToneProcessor::learnDef (learned).name) + " = CC " + String (proc.ccMap[learned].load()));
 
-    const float st = now < statusUntil ? 1.0f : 0.0f;
-    statusAlpha = st;      // anti-scintillement : la ligne d'etat remplace le nom du preset tout de suite (jamais les deux textes ensemble)
+    statusAlpha = now < statusUntil && statusText.isNotEmpty() ? 1.0f : 0.0f;       // la ligne d'etat remplace le nom du preset (sans fondu, jamais d'ecran vide) ; les fleches restent
     presetText = presetLine();
 
     // ---- lumieres
@@ -313,8 +315,11 @@ void SmallToneEditor::timerCallback()
         if (*v > 0.997f) *v = 1.0f;
     }
     if (deep != shownDeep) { shownDeep = deep; toggleMidUntil = now + 55.0; }      // le levier passe par le point mort
-    if (now - lastScaleCheckMs > 3000.0 && resizeSettle == 0)
-        glow = (float) NineHandsGlow::percent (JucePlugin_Name) / 100.0f;           // reglage commun a toutes les fenetres
+    if (now - lastGlowReadMs > 3000.0 && resizeSettle == 0)
+    {
+        lastGlowReadMs = now;
+        glow = (float) NineHandsGlow::percent (JucePlugin_Name) / 100.0f;       // reglage commun a toutes les fenetres
+    }
 
     // ---- redessins limites a ce qui change
     auto changed = [] (float& drawn, float v) { if (std::abs (drawn - v) < 0.003f) return false; drawn = v; return true; };
@@ -465,29 +470,23 @@ void SmallToneEditor::drawBar (Graphics& g)
     const bool barHot = hover == Hit::presetPrev || hover == Hit::presetName || hover == Hit::presetNext;
     g.setColour (barFill);
     g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
-    g.setColour (barEdge.brighter (barHot && statusAlpha <= 0.0f ? 0.6f : 0.0f));
+    g.setColour (barEdge.brighter (barHot ? 0.6f : 0.0f));
     g.drawRoundedRectangle (r.reduced (0.5f), r.getHeight() * 0.5f, 1.0f);
     const Font f (FontOptions (mediumFace).withHeight (layout::presetFont));
     g.setFont (f);
-    if (statusAlpha > 0.0f)
-    {
-        g.setColour (barInk.withAlpha (statusAlpha));
-        g.drawFittedText (statusText, r.reduced (r.getHeight() * 0.5f, 0.0f).toNearestInt(), Justification::centred, 1, 0.6f);
-    }
-    const float a = 1.0f - statusAlpha;
-    if (a <= 0.0f) return;
     auto arrow = [&] (Rectangle<float> ar, bool left, bool hot)
     {
         Path p; const auto c = ar.getCentre(); const float sz = 5.5f;
         if (left) p.addTriangle (c.x + sz * 0.6f, c.y - sz, c.x + sz * 0.6f, c.y + sz, c.x - sz * 0.8f, c.y);
         else      p.addTriangle (c.x - sz * 0.6f, c.y - sz, c.x - sz * 0.6f, c.y + sz, c.x + sz * 0.8f, c.y);
-        g.setColour (barInk.withAlpha ((hot ? 1.0f : 0.6f) * a));
+        g.setColour (barInk.withAlpha (hot ? 1.0f : 0.6f));
         g.fillPath (p);
     };
     arrow (r.withWidth (arrowW), true, hover == Hit::presetPrev);
     arrow (r.withTrimmedLeft (r.getWidth() - arrowW), false, hover == Hit::presetNext);
-    g.setColour (barInk.withAlpha ((hover == Hit::presetName ? 1.0f : 0.92f) * a));
-    g.drawFittedText (presetText, r.reduced (arrowW, 0.0f).toNearestInt(), Justification::centred, 1, 0.7f);
+    const bool status = statusAlpha > 0.0f;                    // la ligne d'etat remplace le nom du preset entre les fleches
+    g.setColour (barInk.withAlpha (status ? 1.0f : hover == Hit::presetName ? 1.0f : 0.92f));
+    g.drawFittedText (status ? statusText : presetText, r.reduced (arrowW, 0.0f).toNearestInt(), Justification::centred, 1, 0.6f);
 }
 
 //==============================================================================
@@ -526,11 +525,7 @@ void SmallToneEditor::mouseDown (const MouseEvent& e)
                          : (h == Hit::toggle || h == Hit::din || h == Hit::depth) ? 2 : h == Hit::led ? 3 : -1);
         return;
     }
-    if (statusAlpha > 0.0f && layout::presetRect.contains (toUnits (e.position)))
-    {   // la ligne d'etat ne bloque pas : un clic fait revenir la barre de presets
-        statusUntil = 0.0;
-        return;
-    }
+    if (layout::presetRect.contains (toUnits (e.position))) statusUntil = 0.0;       // la ligne d'etat ne bloque pas les clics
     dragging = Hit::none;
     switch (h)
     {
@@ -543,7 +538,7 @@ void SmallToneEditor::mouseDown (const MouseEvent& e)
         {
             const bool deep = h == Hit::toggle ? ! proc.isDeep() : (h == Hit::depth);
             setParam ("depth", deep ? 1.0f : 0.0f);
-            proc.presetName = {};
+            proc.currentPreset = NineHandsPresets::editedIndex;
             break;
         }
         case Hit::foot:
@@ -587,7 +582,7 @@ void SmallToneEditor::mouseWheelMove (const MouseEvent& e, const MouseWheelDetai
     const auto h = hitAt (toUnits (e.position));
     const float step = (std::abs (w.deltaY) > 1.0e-6f ? w.deltaY : w.deltaX) * (w.isReversed ? -1.0f : 1.0f);
     if (h == Hit::knob) setRate (proc.getRate() + step * (e.mods.isShiftDown() ? 0.008f : 0.03f));
-    else if (h == Hit::toggle && std::abs (step) > 0.0f) { setParam ("depth", step < 0 ? 1.0f : 0.0f); proc.presetName = {}; }
+    else if (h == Hit::toggle && std::abs (step) > 0.0f) { setParam ("depth", step < 0 ? 1.0f : 0.0f); proc.currentPreset = NineHandsPresets::editedIndex; }
 }
 
 //==============================================================================
@@ -595,33 +590,13 @@ void SmallToneEditor::mouseWheelMove (const MouseEvent& e, const MouseWheelDetai
 //==============================================================================
 void SmallToneEditor::stepPreset (int delta)
 {
-    const int n = (int) SmallToneProcessor::factoryPresets().size();
-    int cp = proc.getCurrentProgram();
-    if (proc.presetName != SmallToneProcessor::factoryPresets()[(size_t) jlimit (0, n - 1, cp)].name)
-        cp = delta > 0 ? -1 : 0;
-    proc.setCurrentProgram ((cp + delta + n) % n);
-    proc.updateHostDisplay (AudioProcessor::ChangeDetails().withProgramChanged (true));
+    userPresets.step (delta, proc.currentPreset.load(), (int) SmallToneProcessor::factoryPresets().size(), [this] (int i)
+    {
+        proc.setCurrentProgram (i);
+        proc.updateHostDisplay (AudioProcessor::ChangeDetails().withProgramChanged (true));
+    });
 }
 
-void SmallToneEditor::askUserPresetName (int slot)
-{
-    nameDialog = std::make_unique<AlertWindow> ("Save User Preset " + String (slot), "Preset Name:", MessageBoxIconType::NoIcon, this);
-    nameDialog->addTextEditor ("name", proc.presetName.isNotEmpty() ? proc.presetName : "User " + String (slot));
-    if (auto* te = nameDialog->getTextEditor ("name")) te->setLookAndFeel (&menuLnf);   // clic droit : menu standard du plugin
-    nameDialog->addButton ("Save", 1, KeyPress (KeyPress::returnKey));
-    nameDialog->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
-    nameDialog->enterModalState (true, ModalCallbackFunction::create ([this, slot] (int r)
-    {
-        if (r == 1 && nameDialog != nullptr)
-        {
-            auto n = nameDialog->getTextEditorContents ("name").trim();
-            if (n.isEmpty()) n = "User " + String (slot);
-            proc.saveUserPreset (slot, n);
-            flash ("Saved  " + n);
-        }
-        nameDialog.reset();
-    }), false);
-}
 
 void SmallToneEditor::showPresetMenu()
 {
@@ -631,30 +606,19 @@ void SmallToneEditor::showPresetMenu()
     m.addSectionHeader ("Factory Presets");
     const auto& fp = SmallToneProcessor::factoryPresets();
     for (int i = 0; i < (int) fp.size(); ++i)
-        m.addItem (100 + i, String (i + 1) + ". " + fp[(size_t) i].name, true, proc.presetName == fp[(size_t) i].name);
+        NineHandsMenu::addItem (m, 100 + i, String (i + 1) + ". " + fp[(size_t) i].name, NineHandsMenu::icoDot, true, proc.currentPreset.load() == i);
     m.addSeparator();
-    PopupMenu load, save;
-    for (int s = 1; s <= 9; ++s)
-    {
-        const auto n = proc.userPresetName (s);
-        load.addItem (200 + s, "User " + String (s) + (n.isNotEmpty() ? "  " + n : String ("  (empty)")), n.isNotEmpty());
-        save.addItem (300 + s, "User " + String (s) + (n.isNotEmpty() ? "  " + n + "  (overwrite)" : String()));
-    }
-    m.addSubMenu ("Load User Preset", load);
-    m.addSubMenu ("Save User Preset", save);
-    const auto area = layout::presetRect.transformedBy (AffineTransform::scale (k())).getSmallestIntegerContainer();
-    m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (area)),
+    userPresets.add (m, proc.currentPreset.load());
+    m.showMenuAsync (NineHandsWindow::centredOn (m, menuLnf, localAreaToGlobal (layout::presetRect.transformedBy (AffineTransform::scale (k())).getSmallestIntegerContainer())),
         [safe = Component::SafePointer<SmallToneEditor> (this)] (int r)
         {
-            if (safe == nullptr || r == 0) return;
+            if (safe == nullptr || r == 0 || safe->userPresets.handle (r)) return;
             auto& pr = safe->proc;
             if (r >= 100 && r < 200)
             {
                 pr.setCurrentProgram (r - 100);
                 pr.updateHostDisplay (AudioProcessor::ChangeDetails().withProgramChanged (true));
             }
-            else if (r > 200 && r < 300) pr.loadUserPreset (r - 200);
-            else if (r > 300 && r < 400) safe->askUserPresetName (r - 300);
         });
 }
 
@@ -684,17 +648,9 @@ PopupMenu SmallToneEditor::buildContextMenu (int learnIdx)
     PopupMenu factory;
     const auto& fp = SmallToneProcessor::factoryPresets();
     for (int i = 0; i < (int) fp.size(); ++i)
-        NineHandsMenu::addItem (factory, 100 + i, String (i + 1) + ". " + fp[(size_t) i].name, NineHandsMenu::icoDot, true, proc.presetName == fp[(size_t) i].name);
+        NineHandsMenu::addItem (factory, 100 + i, String (i + 1) + ". " + fp[(size_t) i].name, NineHandsMenu::icoDot, true, proc.currentPreset.load() == i);
     menu.addSubMenu ("Factory Presets", factory);
-    PopupMenu load, save;
-    for (int s = 1; s <= 9; ++s)
-    {
-        const auto n = proc.userPresetName (s);
-        load.addItem (200 + s, "User " + String (s) + (n.isNotEmpty() ? " : " + n : String ("  (empty)")), n.isNotEmpty());
-        save.addItem (300 + s, "User " + String (s) + (n.isNotEmpty() ? " : " + n + "  (overwrite)" : String()));
-    }
-    menu.addSubMenu ("Load User Preset", load);
-    menu.addSubMenu ("Save User Preset", save);
+    userPresets.add (menu, proc.currentPreset.load());
     menu.addSeparator();
 
     auto flag = [this] (const char* id) { return proc.apvts.getRawParameterValue (id)->load() > 0.5f; };
@@ -734,7 +690,7 @@ void SmallToneEditor::showContextMenu (int learnIdx)
     menu.showMenuAsync (PopupMenu::Options().withMousePosition(),       // toujours la ou l'on clique
         [safe = Component::SafePointer<SmallToneEditor> (this)] (int r)
         {
-            if (safe == nullptr || r == 0) return;
+            if (safe == nullptr || r == 0 || safe->userPresets.handle (r)) return;
             auto& ed = *safe;
             auto& pr = ed.proc;
             auto toggleFlag = [&] (const char* id) { ed.setParam (id, pr.apvts.getRawParameterValue (id)->load() > 0.5f ? 0.0f : 1.0f); };
@@ -747,8 +703,6 @@ void SmallToneEditor::showContextMenu (int learnIdx)
                 pr.setCurrentProgram (r - 100);
                 pr.updateHostDisplay (AudioProcessor::ChangeDetails().withProgramChanged (true));
             }
-            else if (r > 200 && r < 300) pr.loadUserPreset (r - 200);
-            else if (r > 300 && r < 400) ed.askUserPresetName (r - 300);
             else if (r == 501) toggleFlag ("sync");
             else if (r == 502) { toggleFlag ("stereo"); ed.flash (pr.apvts.getRawParameterValue ("stereo")->load() > 0.5f ? "Stereo Spread" : "Mono (Original)"); }
             else if (r == 503) toggleFlag ("noise");

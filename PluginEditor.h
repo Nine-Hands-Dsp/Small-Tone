@@ -65,7 +65,6 @@ private:
 public:
     juce::PopupMenu buildContextMenu (int learnIdx = -1);   // menu clic droit (aussi pour l'outil de controle des menus)
 private:
-    void askUserPresetName (int slot);
     void buildPrint();
 
     void drawGlows (juce::Graphics&);
@@ -77,6 +76,8 @@ private:
     SmallToneProcessor& proc;
     NineHandsMenu::MenuLnf menuLnf;
     NineHandsWindow::HostLock hostLock;    // fenetre du DAW : jamais sous 60 %, jamais au-dela de 150 %
+    NineHandsWindow::SizeKeeper sizeKeeper;
+    NineHandsPresets::Menus userPresets { proc.presets, *this, [this] (const juce::String& s) { flash (s); lastPresetCounter = proc.presetCounter.load(); } };
     juce::Typeface::Ptr mediumFace, boldFace, lightFace, regularFace;
     std::unique_ptr<juce::Drawable> logo;
     juce::Path printPath, titlePath, syncPath;      // serigraphie (unites du plugin) ; titre SMALL TONE (contour violet) ; SYNC
@@ -87,7 +88,7 @@ private:
     float cacheScale = 0.0f, forcedScale = 0.0f;
     int resizeSettle = 0, openHeight = 0;
     void* lastPeer = nullptr;
-    double lastPaintMs = 0.0, repaintAskedMs = 0.0, lastScaleCheckMs = 0.0, lastRendererCheckMs = 0.0;
+    double lastPaintMs = 0.0, repaintAskedMs = 0.0, lastScaleCheckMs = 0.0, lastRendererCheckMs = 0.0, lastGlowReadMs = 0.0;
 
     // etat affiche
     float glow = 1.0f;                              // reglage Glow (1 = 100 %)
@@ -98,11 +99,11 @@ private:
     Hit dragging = Hit::none, hover = Hit::none;
     float dragStartRate = 0.0f; juce::Point<float> dragStart;
 
-    // pastille unique : barre de presets au repos, ligne d'etat pendant les reglages (fondu croise)
+    // pastille unique : barre de presets au repos, ligne d'etat entre les fleches pendant les reglages
     juce::String statusText, presetText;
     double statusUntil = 0.0;
     float statusAlpha = 0.0f;
-    float lastRate = -1.0f; bool lastDeep = false, lastOn = false, lastSync = false;
+    float lastRate = -1.0f; bool lastDeep = false, lastOn = false, lastSync = false, lastVintage = false;
     int lastPresetCounter = 0;
 
     // dernier etat dessine (on ne redessine une zone que si elle a change)
@@ -110,8 +111,6 @@ private:
     bool dDeep = false, dMoving = false, dFootDown = false;
     Hit dHover = Hit::none;
     juce::String dStatusText, dPresetText;
-
-    std::unique_ptr<juce::AlertWindow> nameDialog;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SmallToneEditor)
 };
