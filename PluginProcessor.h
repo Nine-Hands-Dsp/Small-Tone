@@ -69,7 +69,7 @@ public:
     std::atomic<int> learnTarget { -1 };      // commande en attente d'un CC (-1 = pas de learn)
     std::atomic<int> lastLearned { -1 };      // pour l'affichage
     void resetMidiMap();                      // efface toutes les assignations
-    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, enregistrée avec le projet
+    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, le temps de la session
 
     // ----- infos pour l'interface
     std::atomic<float> lfoVisual { 0.5f }, delayVisual { 4.0f };
