@@ -275,9 +275,9 @@ void SmallToneEditor::timerCallback()
     if (! presetLoaded)
     {
         if (std::abs (rate - lastRate) > 1.0e-4f) flash ("Rate  " + rateText());
-        if (deep != lastDeep) flash (deep ? "Depth  (deep)" : "DIN.  (shallow)");
-        if (on != lastOn)     flash (on ? "Effect on" : "Bypass", 1.6);
-        if (sync != lastSync) flash (sync ? "Tempo sync  " + syncText() : "Tempo sync off  " + rateText());
+        if (deep != lastDeep) flash (deep ? "Depth  (Deep)" : "DIN.  (Shallow)");
+        if (on != lastOn)     flash (on ? "Effect On" : "Bypass", 1.6);
+        if (sync != lastSync) flash (sync ? "Tempo Sync  " + syncText() : "Tempo Sync Off  " + rateText());
     }
     lastRate = rate; lastDeep = deep; lastOn = on; lastSync = sync;
 
@@ -287,9 +287,7 @@ void SmallToneEditor::timerCallback()
         flash (String (SmallToneProcessor::learnDef (learned).name) + " = CC " + String (proc.ccMap[learned].load()));
 
     const float st = now < statusUntil ? 1.0f : 0.0f;
-    statusAlpha += (st - statusAlpha) * (st > statusAlpha ? 0.45f : 0.30f);      // ~120 ms a l'apparition, ~300 ms au retour
-    if (statusAlpha < 0.005f) statusAlpha = 0.0f;
-    if (statusAlpha > 0.995f) statusAlpha = 1.0f;
+    statusAlpha = st;      // anti-scintillement : la ligne d'etat remplace le nom du preset tout de suite (jamais les deux textes ensemble)
     presetText = presetLine();
 
     // ---- lumieres
@@ -461,6 +459,7 @@ void SmallToneEditor::drawIndex (Graphics& g)
 
 void SmallToneEditor::drawBar (Graphics& g)
 {
+    Graphics::ScopedSaveState keep (g);
     // pastille unique (400 x 38, reference Strong Pickle) : barre de presets au repos, ligne d'etat pendant les reglages
     const auto r = layout::presetRect;
     const bool barHot = hover == Hit::presetPrev || hover == Hit::presetName || hover == Hit::presetNext;
@@ -606,7 +605,7 @@ void SmallToneEditor::stepPreset (int delta)
 
 void SmallToneEditor::askUserPresetName (int slot)
 {
-    nameDialog = std::make_unique<AlertWindow> ("Save user preset " + String (slot), "Preset name:", MessageBoxIconType::NoIcon, this);
+    nameDialog = std::make_unique<AlertWindow> ("Save User Preset " + String (slot), "Preset Name:", MessageBoxIconType::NoIcon, this);
     nameDialog->addTextEditor ("name", proc.presetName.isNotEmpty() ? proc.presetName : "User " + String (slot));
     if (auto* te = nameDialog->getTextEditor ("name")) te->setLookAndFeel (&menuLnf);   // clic droit : menu standard du plugin
     nameDialog->addButton ("Save", 1, KeyPress (KeyPress::returnKey));
@@ -629,7 +628,7 @@ void SmallToneEditor::showPresetMenu()
     PopupMenu m;
     m.setLookAndFeel (&menuLnf);
     NineHandsMenu::addHeader (m, menuLnf.f, NineHandsMenu::icoPreset, menuAccent, "Presets", presetLine());
-    m.addSectionHeader ("Factory presets");
+    m.addSectionHeader ("Factory Presets");
     const auto& fp = SmallToneProcessor::factoryPresets();
     for (int i = 0; i < (int) fp.size(); ++i)
         m.addItem (100 + i, String (i + 1) + ". " + fp[(size_t) i].name, true, proc.presetName == fp[(size_t) i].name);
@@ -641,8 +640,8 @@ void SmallToneEditor::showPresetMenu()
         load.addItem (200 + s, "User " + String (s) + (n.isNotEmpty() ? "  " + n : String ("  (empty)")), n.isNotEmpty());
         save.addItem (300 + s, "User " + String (s) + (n.isNotEmpty() ? "  " + n + "  (overwrite)" : String()));
     }
-    m.addSubMenu ("Load user preset", load);
-    m.addSubMenu ("Save user preset", save);
+    m.addSubMenu ("Load User Preset", load);
+    m.addSubMenu ("Save User Preset", save);
     const auto area = layout::presetRect.transformedBy (AffineTransform::scale (k())).getSmallestIntegerContainer();
     m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (area)),
         [safe = Component::SafePointer<SmallToneEditor> (this)] (int r)
@@ -667,7 +666,7 @@ PopupMenu SmallToneEditor::buildContextMenu (int learnIdx)
     using namespace NineHandsMenu;
     PopupMenu menu;
     menu.setLookAndFeel (&menuLnf);
-    auto ccText = [this] (int i) { const int cc = proc.ccMap[i].load(); return cc >= 0 ? "CC " + String (cc) : String ("not assigned"); };
+    auto ccText = [this] (int i) { const int cc = proc.ccMap[i].load(); return cc >= 0 ? "CC " + String (cc) : String ("Not Assigned"); };
     const int lt = proc.learnTarget.load();
     if (learnIdx >= 0)
     {
@@ -677,16 +676,16 @@ PopupMenu SmallToneEditor::buildContextMenu (int learnIdx)
         addHeader (menu, menuLnf.f, ico, menuAccent, name, "MIDI: " + ccText (learnIdx));
         menu.addItem (1000 + learnIdx, "MIDI Learn: " + name, true, lt == learnIdx);
         menu.addItem (1100 + learnIdx, "Clear MIDI: " + name, proc.ccMap[learnIdx].load() >= 0);
-        menu.addItem (1200, "Cancel MIDI learn", lt >= 0);
+        menu.addItem (1200, "Cancel MIDI Learn", lt >= 0);
         return menu;
     }
 
-    addHeader (menu, menuLnf.f, icoPedal, menuAccent, "Small Tone", "Analog chorus  v" + String (JucePlugin_VersionString));
+    addHeader (menu, menuLnf.f, icoPedal, menuAccent, "Small Tone", "Analog Chorus  v" + String (JucePlugin_VersionString));
     PopupMenu factory;
     const auto& fp = SmallToneProcessor::factoryPresets();
     for (int i = 0; i < (int) fp.size(); ++i)
         NineHandsMenu::addItem (factory, 100 + i, String (i + 1) + ". " + fp[(size_t) i].name, NineHandsMenu::icoDot, true, proc.presetName == fp[(size_t) i].name);
-    menu.addSubMenu ("Factory presets", factory);
+    menu.addSubMenu ("Factory Presets", factory);
     PopupMenu load, save;
     for (int s = 1; s <= 9; ++s)
     {
@@ -694,18 +693,21 @@ PopupMenu SmallToneEditor::buildContextMenu (int learnIdx)
         load.addItem (200 + s, "User " + String (s) + (n.isNotEmpty() ? " : " + n : String ("  (empty)")), n.isNotEmpty());
         save.addItem (300 + s, "User " + String (s) + (n.isNotEmpty() ? " : " + n + "  (overwrite)" : String()));
     }
-    menu.addSubMenu ("Load user preset", load);
-    menu.addSubMenu ("Save user preset", save);
+    menu.addSubMenu ("Load User Preset", load);
+    menu.addSubMenu ("Save User Preset", save);
     menu.addSeparator();
 
     auto flag = [this] (const char* id) { return proc.apvts.getRawParameterValue (id)->load() > 0.5f; };
     PopupMenu settings;
     settings.addSectionHeader ("Sync");
-    settings.addItem (501, "Rate sync to host", true, flag ("sync"));
-    settings.addItem (504, "Rate ring pulses with the LFO", true, flag ("ringlfo"));
+    settings.addItem (501, "Rate Sync To Host", true, flag ("sync"));
+    settings.addItem (504, "Rate Ring Pulses With The LFO", true, flag ("ringlfo"));
     settings.addSectionHeader ("Voicing");
-    settings.addItem (502, "Stereo spread (right channel LFO inverted)", true, flag ("stereo"));
-    settings.addItem (503, "BBD hiss (analog noise floor)", true, flag ("noise"));
+    settings.addItem (505, "Reissue (Default)", true, ! flag ("vintage"));
+    settings.addItem (506, "Vintage (Faster Clock, Softer Chorus)", true, flag ("vintage"));
+    settings.addSeparator();
+    settings.addItem (502, "Stereo Spread (Right Channel LFO Inverted)", true, flag ("stereo"));
+    settings.addItem (503, "BBD Hiss (Analog Noise Floor)", true, flag ("noise"));
     menu.addSubMenu ("Settings", settings);
     menu.addSeparator();
 
@@ -714,15 +716,15 @@ PopupMenu SmallToneEditor::buildContextMenu (int learnIdx)
     for (int i : { 1, 2, 3, 0 })
         NineHandsMenu::addItem (midi, 1000 + i, "Learn: " + String (SmallToneProcessor::learnDef (i).name) + " (" + ccText (i) + ")", (i == 0) ? NineHandsMenu::icoSwitch : NineHandsMenu::icoMidi, true, lt == i);
     midi.addSeparator();
-    midi.addItem (1200, "Cancel MIDI learn", lt >= 0);
-    midi.addItem (1201, "Clear all MIDI assignments");
+    midi.addItem (1200, "Cancel MIDI Learn", lt >= 0);
+    midi.addItem (1201, "Clear All MIDI Assignments");
     menu.addSubMenu ("MIDI", midi);
     menu.addSeparator();
 
     const char* names[numSizes] = { "60 %", "75 %", "100 %" };
     const int heights[numSizes] = { sizeHeight (0), sizeHeight (1), sizeHeight (2) };
-    menu.addSubMenu ("Plugin size", NineHandsWindow::sizeMenu (JucePlugin_Name, numSizes, names, heights, getHeight()));
-    menu.addSubMenu ("Glow intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
+    menu.addSubMenu ("Plugin Size", NineHandsWindow::sizeMenu (JucePlugin_Name, numSizes, names, heights, getHeight()));
+    menu.addSubMenu ("Glow Intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
     return menu;
 }
 
@@ -748,9 +750,10 @@ void SmallToneEditor::showContextMenu (int learnIdx)
             else if (r > 200 && r < 300) pr.loadUserPreset (r - 200);
             else if (r > 300 && r < 400) ed.askUserPresetName (r - 300);
             else if (r == 501) toggleFlag ("sync");
-            else if (r == 502) { toggleFlag ("stereo"); ed.flash (pr.apvts.getRawParameterValue ("stereo")->load() > 0.5f ? "Stereo spread" : "Mono (original)"); }
+            else if (r == 502) { toggleFlag ("stereo"); ed.flash (pr.apvts.getRawParameterValue ("stereo")->load() > 0.5f ? "Stereo Spread" : "Mono (Original)"); }
             else if (r == 503) toggleFlag ("noise");
             else if (r == 504) toggleFlag ("ringlfo");
+            else if (r == 505 || r == 506) { ed.setParam ("vintage", r == 506 ? 1.0f : 0.0f); ed.flash (r == 506 ? "Voicing  Vintage" : "Voicing  Reissue"); }
             else if (r == NineHandsWindow::idLatch || r == NineHandsWindow::idMomentary) ed.setParam ("ccmomentary", r == NineHandsWindow::idMomentary ? 1.0f : 0.0f);
             else if (r >= 1000 && r < 1000 + SmallToneProcessor::numLearn)
             {
@@ -760,9 +763,9 @@ void SmallToneEditor::showContextMenu (int learnIdx)
             else if (r >= 1100 && r < 1100 + SmallToneProcessor::numLearn)
             {
                 pr.ccMap[r - 1100].store (-1);
-                ed.flash (String (SmallToneProcessor::learnDef (r - 1100).name) + "  MIDI cleared");
+                ed.flash (String (SmallToneProcessor::learnDef (r - 1100).name) + "  MIDI Cleared");
             }
             else if (r == 1200) pr.learnTarget.store (-1);
-            else if (r == 1201) { pr.learnTarget.store (-1); pr.resetMidiMap(); ed.flash ("All MIDI cleared"); }
+            else if (r == 1201) { pr.learnTarget.store (-1); pr.resetMidiMap(); ed.flash ("All MIDI Cleared"); }
         });
 }

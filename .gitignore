@@ -1,3 +1,7 @@
 __pycache__/
 *.pyc
 docs/*.pdf
+tools/manual.py
+build/
+dist/
+JUCE/

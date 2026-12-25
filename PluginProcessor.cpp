@@ -10,7 +10,7 @@ const std::vector<FactoryPreset>& SmallToneProcessor::factoryPresets()
     // position du potard RATE (0 … 1) / switch DEPTH
     static const std::vector<FactoryPreset> p {
         { "Classic Deep",       0.330f, true  },   // ≈ 1.2 Hz, de référence
-        { "Grunge Water",       0.389f, true  },   // ≈ 1.45 Hz, RATE à 11 h + DEPTH : réglage de Kurt Cobain sur "Come As You Are"
+        { "Grunge Water",       0.389f, true  },   // ≈ 1.45 Hz, RATE à 11 h + DEPTH
         { "Slow Ocean",         0.020f, true  },   // ≈ 0.45 Hz, houle lente
         { "Seasick",            0.670f, true  },   // ≈ 3.5 Hz
         { "Rotary Fast",        0.900f, true  },   // ≈ 7 Hz, haut-parleur tournant
@@ -32,15 +32,17 @@ AudioProcessorValueTreeState::ParameterLayout SmallToneProcessor::createLayout()
         {
             return String (smalltone::Engine::rateHz (v), 2) + " Hz";
         })));
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "depth", 1 }, "Depth (DIN. / DEPTH)", true,
+    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "depth", 1 }, "Depth Switch (DIN. / DEPTH)", true,
         AudioParameterBoolAttributes().withStringFromValueFunction ([] (bool v, int) { return v ? String ("DEPTH") : String ("DIN."); })));
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "on", 1 }, "Footswitch (On)", true));
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "sync", 1 }, "Rate tempo sync", false));
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "stereo", 1 }, "Stereo spread", false));
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "noise", 1 }, "BBD hiss", true));
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "ringlfo", 1 }, "Rate ring follows LFO", true));
-    p.push_back (std::make_unique<AudioParameterInt>  (ParameterID { "midichan", 1 }, "MIDI channel (0 = omni)", 0, 16, 0));
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "ccmomentary", 1 }, "Footswitch CC momentary", false));
+    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "on", 1 }, "Footswitch", true));
+    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "sync", 1 }, "Rate Tempo Sync", false));
+    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "stereo", 1 }, "Stereo Spread", false));
+    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "noise", 1 }, "BBD Hiss", true));
+    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "ringlfo", 1 }, "Rate Ring Follows LFO", true));
+    p.push_back (std::make_unique<AudioParameterInt>  (ParameterID { "midichan", 1 }, "MIDI Channel (0 = Omni)", 0, 16, 0));
+    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "ccmomentary", 1 }, "Footswitch CC Momentary", false));
+    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "vintage", 1 }, "Vintage Voicing", false,
+        AudioParameterBoolAttributes().withStringFromValueFunction ([] (bool v, int) { return v ? String ("Vintage") : String ("Reissue"); })));
     return { p.begin(), p.end() };
 }
 
@@ -51,7 +53,7 @@ const SmallToneProcessor::LearnDef& SmallToneProcessor::learnDef (int i)
     {
         { "ccFoot",  "Bypass",   -1, 80 },   // à accrochage ou momentané (option du menu MIDI)
         { "ccRate",  "Rate",         -1, 81 },
-        { "ccDepth", "Depth switch", -1, 82 },   // >= 64 : DEPTH
+        { "ccDepth", "Depth Switch", -1, 82 },   // >= 64 : DEPTH
         { "ccSync",  "Sync",         -1, 83 },   // >= 64 : synchro tempo (LED STATUS)
     };
     return defs[jlimit (0, numLearn - 1, i)];
@@ -73,6 +75,7 @@ SmallToneProcessor::SmallToneProcessor()
     pStereo = apvts.getRawParameterValue ("stereo");   pNoise = apvts.getRawParameterValue ("noise");
     pMidiChan = apvts.getRawParameterValue ("midichan");
     pMomentary = apvts.getRawParameterValue ("ccmomentary");
+    pVintage = apvts.getRawParameterValue ("vintage");
     presetName = factoryPresets()[0].name;
     resetMidiMap();
     startTimerHz (60);
@@ -132,6 +135,7 @@ void SmallToneProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
                     if (j != lt && ccMap[j].load() == cc) ccMap[j].store (-1);   // numéro déjà pris : l'autre commande est désassignée
                 ccMap[lt].store (cc);
                 if (lt == 0) footCcWasHigh = v >= 64;
+                if (lt == 1) { rateCcMin = v; rateCcMax = v; }
                 lastLearned.store (lt); learnTarget.store (-1);
                 continue;
             }
@@ -142,7 +146,16 @@ void SmallToneProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
                 else pendingFootSet.store (high ? 1 : 0);
                 footCcWasHigh = high;
             }
-            if (cc == ccMap[1].load()) pendingRate.store (v / 127.0f);
+            if (cc == ccMap[1].load())
+            {
+                // pedale d'expression : course apprise au fil de l'eau (0 et 100 % exacts meme si la pedale n'envoie que 2 a 116),
+                // petites zones mortes aux butees
+                rateCcMin = jmin (rateCcMin, v); rateCcMax = jmax (rateCcMax, v);
+                float x = v / 127.0f;
+                if (rateCcMax - rateCcMin >= 24) x = (float) (v - rateCcMin) / (float) (rateCcMax - rateCcMin);
+                x = jlimit (0.0f, 1.0f, (x - 0.015f) / 0.97f);
+                pendingRate.store (x);
+            }
             if (cc == ccMap[2].load()) pendingDepth.store (v >= 64 ? 1 : 0);
             if (cc == ccMap[3].load()) pendingSync.store (v >= 64 ? 1 : 0);
         }
@@ -162,8 +175,21 @@ void SmallToneProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& m
     st.on = isOn();
     st.stereoSpread = pStereo->load (std::memory_order_relaxed) > 0.5f;
     st.noise = pNoise->load (std::memory_order_relaxed) > 0.5f;
+    st.vintage = pVintage->load (std::memory_order_relaxed) > 0.5f;
     if (pSync->load (std::memory_order_relaxed) > 0.5f)
-        st.syncHz = jlimit (0.05, 20.0, bpm / 60.0 / syncDivisionBeats (syncDivisionIndex ((float) st.rate)));
+    {
+        const double beats = syncDivisionBeats (syncDivisionIndex ((float) st.rate));
+        st.syncHz = jlimit (0.05, 20.0, bpm / 60.0 / beats);
+        // transport en lecture : le LFO se cale sur la position du DAW (debut de chaque cycle sur le temps / la mesure)
+        if (auto* ph = getPlayHead())
+            if (auto pos = ph->getPosition())
+                if (pos->getIsPlaying())
+                    if (auto ppq = pos->getPpqPosition())
+                    {
+                        const double cyc = *ppq / beats;
+                        st.syncPhase = cyc - std::floor (cyc);
+                    }
+    }
 
     float* io[2] { buffer.getWritePointer (0), buffer.getWritePointer (jmin (1, outCh - 1)) };
     engine.process (io, jmin (2, outCh), n, st);
@@ -254,6 +280,7 @@ bool SmallToneProcessor::loadUserPreset (int slot)
     for (auto* e : x->getChildIterator())
         if (e->getIntAttribute ("slot") == slot)
         {
+            setParam ("vintage", e->getBoolAttribute ("vintage", pVintage->load() > 0.5f) ? 1.0f : 0.0f);
             applyPreset ((float) e->getDoubleAttribute ("rate", 0.33), e->getBoolAttribute ("deep", true),
                          e->getStringAttribute ("name", "User " + String (slot)));
             return true;
@@ -271,6 +298,7 @@ void SmallToneProcessor::saveUserPreset (int slot, const String& name)
     e->setAttribute ("name", name);
     e->setAttribute ("rate", (double) getRate());
     e->setAttribute ("deep", isDeep());
+    e->setAttribute ("vintage", pVintage->load() > 0.5f);
     auto f = userPresetFile();
     f.getParentDirectory().createDirectory();
     x->writeTo (f);

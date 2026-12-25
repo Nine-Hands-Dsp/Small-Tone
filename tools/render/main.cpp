@@ -96,18 +96,20 @@ int main (int argc, char** argv)
             FileOutputStream os (f); PNGImageFormat().writeImageToStream (img, os);
             std::printf ("%s\n", f.getFullPathName().toRawUTF8());
         };
-        render ("st_menu", "Small Tone", "Analog chorus  v2.0.1", NineHandsMenu::icoPedal,
-                { { "Plugin size", false, true }, { "Glow (halo of the lights)", false, true }, { "", true },
-                  { "Factory presets", false, true }, { "Load user preset", false, true }, { "Save user preset", false, true }, { "", true },
-                  { "Settings", false, true }, { "MIDI", false, true }, { "", true },
-                  { "Small Tone v2.0.1  NINE HANDS | DSP", false, false, false, false } }, 1);
+        render ("st_menu", "Small Tone", "Analog Chorus  v2.3.0", NineHandsMenu::icoPedal,
+                { { "Factory Presets", false, true }, { "Load User Preset", false, true }, { "Save User Preset", false, true }, { "", true },
+                  { "Settings", false, true }, { "", true }, { "MIDI", false, true }, { "", true },
+                  { "Plugin Size", false, true }, { "Glow Intensity", false, true } }, 4);
+        render ("st_menu_settings", "Settings", "Sync and Voicing", NineHandsMenu::icoSettings,
+                { { "Rate Sync To Host" }, { "Rate Ring Pulses With The LFO", false, false, true }, { "", true },
+                  { "Reissue (Default)", false, false, true }, { "Vintage (Faster Clock, Softer Chorus)" }, { "", true },
+                  { "Stereo Spread (Right Channel LFO Inverted)" }, { "BBD Hiss (Analog Noise Floor)", false, false, true } }, 4);
         std::vector<It> g;
         for (int pc : { 25, 50, 75, 100 })
-            g.push_back ({ "Glow " + String (pc) + " %" + (pc == 100 ? "  (default)" : ""), false, false, pc == 100 });
-        render ("st_menu_glow", "Glow", "Halo of the lights", NineHandsMenu::icoGlow, g, 1);
-        render ("st_menu_knob", "Rate", "MIDI: not assigned", NineHandsMenu::icoKnob,
-                { { "MIDI Learn: Rate" }, { "Clear MIDI: Rate", false, false, false, false }, { "", true },
-                  { "Plugin size", false, true }, { "Glow (halo of the lights)", false, true } }, 0);
+            g.push_back ({ String (pc) + " %" + (pc == 100 ? "  (Default)" : ""), false, false, pc == 100 });
+        render ("st_menu_glow", "Glow Intensity", "Halo Of The Lights", NineHandsMenu::icoGlow, g, 1);
+        render ("st_menu_knob", "Rate", "MIDI: Not Assigned", NineHandsMenu::icoKnob,
+                { { "MIDI Learn: Rate" }, { "Clear MIDI: Rate", false, false, false, false }, { "Cancel MIDI Learn", false, false, false, false } }, 0);
     }
     ed.reset();
     return 0;

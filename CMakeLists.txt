@@ -4,21 +4,24 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "")
 
-project(SmallTone VERSION 2.2.2 LANGUAGES C CXX)
+project(SmallTone VERSION 2.3.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(SMALLTONE_STANDALONE "Compile aussi une application autonome (test sans DAW)" OFF)
 
 # Compilation locale avec un JUCE déjà présent :  cmake -B build -DJUCE_DIR=/chemin/vers/JUCE
+if(NOT DEFINED JUCE_DIR AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/JUCE/CMakeLists.txt)
+  set(JUCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/JUCE)
+endif()
 if(DEFINED JUCE_DIR)
   add_subdirectory(${JUCE_DIR} juce)
 else()
   include(FetchContent)
+  # archive zip (pas besoin de git pour compiler en local) ; un dossier JUCE/ a cote de ce fichier est pris en priorite
   FetchContent_Declare(JUCE
-    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG        8.0.15
-    GIT_SHALLOW    ON)
+    URL https://github.com/juce-framework/JUCE/archive/refs/tags/8.0.15.zip
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   FetchContent_MakeAvailable(JUCE)
 endif()
 
@@ -45,6 +48,7 @@ juce_add_binary_data(SmallToneAssets SOURCES
 set_target_properties(SmallToneAssets PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
 
 juce_add_plugin(SmallTone
+  VERSION                    ${PROJECT_VERSION}
   COMPANY_NAME               "Nine Hands DSP"
   PLUGIN_MANUFACTURER_CODE   Wiga
   PLUGIN_CODE                SmTn

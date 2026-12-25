@@ -120,6 +120,36 @@ int main()
         }
     }
 
+    {
+        // voicing Vintage : délais x 2/3
+        auto meanDelay = [] (bool vintage)
+        {
+            Engine e; e.prepare (48000.0, 256); Engine::Settings st; st.rate = 0.33; st.vintage = vintage; st.noise = false;
+            std::vector<float> l (256, 0.f), r (256, 0.f); double sum = 0; int n = 0;
+            for (int b = 0; b < 1200; ++b) { float* io[2] { l.data(), r.data() }; e.process (io, 2, 256, st); if (b > 400) { sum += e.delayMs(); ++n; } }
+            return sum / n;
+        };
+        const double dr = meanDelay (false), dv = meanDelay (true);
+        CHECK (std::abs (dv / dr - 2.0 / 3.0) < 0.02, "voicing Vintage : délai moyen %.2f ms contre %.2f ms (x %.3f)", dv, dr, dv / dr);
+    }
+    {
+        // synchro tempo calée sur la mesure : après quelques cycles, la phase du LFO suit la position du DAW
+        Engine e; e.prepare (48000.0, 256); Engine::Settings st; st.syncHz = 2.0; st.noise = false;
+        std::vector<float> l (256, 0.f), r (256, 0.f); double t = 0.37, worst = 0;   // départ décalé
+        for (int b = 0; b < 1500; ++b)
+        {
+            st.syncPhase = std::fmod (t * st.syncHz, 1.0);
+            float* io[2] { l.data(), r.data() }; e.process (io, 2, 256, st);
+            t += 256.0 / 48000.0;
+            if (b > 600)
+            {
+                double err = std::fmod (std::fmod (t * st.syncHz, 1.0) - e.lfoPhase() + 2.0, 1.0); if (err > 0.5) err = 1.0 - err;
+                worst = std::max (worst, err);
+            }
+        }
+        CHECK (worst < 0.03, "synchro tempo : écart de phase max %.3f cycle", worst);
+    }
+
     std::printf ("\n%s (%d échec(s))\n", fails == 0 ? "TOUT EST OK" : "ÉCHEC", fails);
     return fails == 0 ? 0 : 1;
 }

@@ -88,7 +88,7 @@ private:
 
     // valeurs lues par le thread audio : pointeurs obtenus une fois dans le constructeur
     std::atomic<float>* pRate = nullptr, *pDepth = nullptr, *pOn = nullptr, *pSync = nullptr, *pStereo = nullptr,
-                      * pNoise = nullptr, *pMidiChan = nullptr, *pMomentary = nullptr;
+                      * pNoise = nullptr, *pMidiChan = nullptr, *pMomentary = nullptr, *pVintage = nullptr;
     void setParam (const juce::String& id, float plainValue);
 
     smalltone::Engine engine;
@@ -98,6 +98,7 @@ private:
     std::atomic<float> pendingRate { -1.0f };
     std::atomic<int> pendingDepth { -1 }, pendingFootToggle { 0 }, pendingFootSet { -1 }, pendingProgram { -1 }, pendingSync { -1 };
     bool footCcWasHigh = false;
+    int rateCcMin = 128, rateCcMax = -1;        // course de la pedale d'expression apprise (Rate)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SmallToneProcessor)
 };

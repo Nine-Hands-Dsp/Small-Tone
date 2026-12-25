@@ -1,7 +1,7 @@
 #pragma once
 // ============================================================================
 //  Small Tone — moteur DSP (C++17 pur, sans JUCE : testé seul par dsp_test.cpp)
-// Modèle"composant par composant" de l' Small :
+// Modèle composant par composant du chorus analogique :
 //   LFO  : LM358 (IC2a intégrateur 2.2 µF tant. + IC2b comparateur à hystérésis
 //          120k / 470k). Polarisations : 9 V -180k- pin3 (4.09 V) -68k- pin6 (2.23 V) -82k- masse.
 //          RATE = potentiomètre 1M "ccw log" + 47k en série dans le courant de charge.
@@ -139,6 +139,8 @@ public:
         bool stereoSpread = false;  // canal droit avec LFO inversé (option, l'original est mono)
         bool noise = true;          // souffle du BBD
         double syncHz = 0.0;        // > 0 : fréquence du LFO imposée (synchro tempo)
+        double syncPhase = -1.0;    // >= 0 : phase visée (0 … 1) au début du bloc, calée sur la mesure du DAW (transport en lecture)
+        bool vintage = false;       // voicing des premières séries : horloge plus rapide (délais x 2/3), traité un peu plus bas
     };
 
     void prepare (double sampleRate, int /*maxBlock*/)
@@ -173,6 +175,12 @@ public:
         const double dt = 1.0 / fs;
         const double targetR = st.syncHz > 0.0 ? AnalogLfo::resistanceForFrequency (st.syncHz)
                                                 : rateResistance (st.rate);
+        // voicing : condensateur d'horloge des premières séries (100 pF au lieu de 150 pF) et résistance de sortie 27k au lieu de 20k
+        const double clockScale = st.vintage ? 1.5 : 1.0;
+        const double wetTarget = st.vintage ? 20.0 / 27.0 : 1.0;
+        const double wetStep = 1.0 / (0.020 * fs);
+        const bool lock = st.syncHz > 0.0 && st.syncPhase >= 0.0;
+        const double phaseInc = st.syncHz / fs;
         const double mixTarget = st.on ? 1.0 : 0.0;
         const double mixStep = 1.0 / (0.010 * fs);
         const double rCoef = std::exp (-1.0 / (0.030 * fs));     // potard : pas de saut de fréquence
@@ -183,7 +191,15 @@ public:
             rateR = targetR + (rateR - targetR) * rCoef;
             // petite dérive analogique de l'horloge du LFO
             drift += (rnd() * 2.0 - 1.0) * 0.0004; drift *= 0.9995;
-            const double vt = lfo.tick (rateR * (1.0 + drift * 0.02), dt);
+            double rNow = rateR * (1.0 + drift * 0.02);
+            if (lock)
+            {
+                // boucle à verrouillage de phase : le LFO rattrape la mesure du DAW en douceur (pas de saut de délai)
+                double e = std::fmod (st.syncPhase + phaseInc * i - lfoPhase() + 2.0, 1.0);
+                if (e > 0.5) e -= 1.0;
+                rNow /= std::clamp (1.0 + 0.6 * e, 0.7, 1.3);
+            }
+            const double vt = lfo.tick (rNow, dt);
             lfoVis = lfo.normalised();
 
             const double vxL = depthL.tick (vt, st.deep, dt);
@@ -192,8 +208,10 @@ public:
             if (! st.stereoSpread) depthR.vx = depthL.vx;
             controlV = vxL;
 
-            const double dL = bbdDelaySeconds (clockFromControl (vxL)) * fs;
-            const double dR = bbdDelaySeconds (clockFromControl (vxR)) * fs;
+            const double dL = bbdDelaySeconds (clockFromControl (vxL) * clockScale) * fs;
+            const double dR = bbdDelaySeconds (clockFromControl (vxR) * clockScale) * fs;
+            if (wetGain < wetTarget) wetGain = std::min (wetTarget, wetGain + wetStep);
+            else if (wetGain > wetTarget) wetGain = std::max (wetTarget, wetGain - wetStep);
             delaySmooth[0] = dL + (delaySmooth[0] - dL) * dCoef;
             delaySmooth[1] = dR + (delaySmooth[1] - dR) * dCoef;
             currentDelayMs = delaySmooth[0] / fs * 1000.0;
@@ -215,7 +233,7 @@ public:
                 const double rd = readFrac (ch, delaySmooth[(size_t) c]);
                 ch.w = (ch.w + 1) & mask;
                 double wet = ch.post2.process (ch.post1.process (rd));
-                wet = ch.hpWet.process (wet);                                       // signal traite au meme niveau que le direct
+                wet = ch.hpWet.process (wet) * wetGain;
 
                 const double fx = (dry + wet) * kMixGain;
                 io[c][i] = (float) (x + (fx - x) * mix);
@@ -225,6 +243,14 @@ public:
 
     // infos pour l'interface
     double lfoNormalised() const { return lfoVis; }
+    // phase du LFO (0 … 1) mesurée dans le temps : 0 = bas du triangle, montée puis descente (durées inégales comme l'original)
+    double lfoPhase() const
+    {
+        const double up = 1.0 / (AnalogLfo::Vint - AnalogLfo::VL), down = 1.0 / (AnalogLfo::VH - AnalogLfo::Vint);
+        const double fr = up / (up + down);                    // part de la période passée à monter
+        const double nrm = std::clamp (lfo.normalised(), 0.0, 1.0);
+        return lfo.high ? fr + (1.0 - fr) * (1.0 - nrm) : fr * nrm;
+    }
     double delayMs() const { return currentDelayMs; }
     double controlVoltage() const { return controlV; }
     static double rateHz (double pos) { return 1.0 / AnalogLfo::periodFor (rateResistance (pos)); }
@@ -272,7 +298,7 @@ private:
     Channel chans[2];
     AnalogLfo lfo;
     DepthNetwork depthL, depthR;
-    double rateR = 200e3, mix = 1.0, drift = 0;
+    double rateR = 200e3, mix = 1.0, drift = 0, wetGain = 1.0;
     double delaySmooth[2] { 200, 200 };
     double lfoVis = 0, currentDelayMs = 0, controlV = 0;
     uint32_t seed = 0x1234567u;
